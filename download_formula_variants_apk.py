@@ -16,9 +16,7 @@ def main():
     }
 
     dest_dirs = [
-        r"C:\Users\wb686\Desktop",
-        r"C:\Users\wb686\Desktop\非线性",
-        r"C:\Users\wb686\Desktop\非线性_V4_Pro"
+        r"C:\Users\wb686\Desktop\物理排版\04_公式5套变体实验版 (最新)"
     ]
 
     head_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()

@@ -140,9 +140,7 @@ def main():
 
     # 4. Deliver to Desktop locations
     targets = [
-        r"C:\Users\wb686\Desktop\PhysicsTypesetter-Nonlinear.ipa",
-        r"C:\Users\wb686\Desktop\非线性\PhysicsTypesetter-Nonlinear.ipa",
-        r"C:\Users\wb686\Desktop\非线性_V4_Pro\PhysicsTypesetter-Nonlinear.ipa"
+        r"C:\Users\wb686\Desktop\物理排版\03_非线性稳定版 (V4)\PhysicsTypesetter-Nonlinear.ipa"
     ]
 
     for t in targets:

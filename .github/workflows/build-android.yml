@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main, master, feature/organic-handwriting, feature/nonlinear ]
+    branches: [ main, master, feature/organic-handwriting, feature/nonlinear, feature/ios-formula-variants, feature/formula-variants ]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -47,12 +47,21 @@ jobs:
       - name: Rename and Prepare APK
         run: |
           mkdir -p output
-          cp android/app/build/outputs/apk/debug/app-debug.apk output/PhysicsTypesetter-Nonlinear.apk
-          ls -lh output/PhysicsTypesetter-Nonlinear.apk
+          if [ "$GITHUB_REF_NAME" = "feature/ios-formula-variants" ] || [ "$GITHUB_REF_NAME" = "feature/formula-variants" ]; then
+            cp android/app/build/outputs/apk/debug/app-debug.apk output/PhysicsTypesetter-FormulaVariants.apk
+            echo "TARGET_NAME=PhysicsTypesetter-FormulaVariants.apk" >> $GITHUB_ENV
+            echo "ARTIFACT_NAME=PhysicsTypesetter-FormulaVariants-Android-APK" >> $GITHUB_ENV
+            ls -lh output/PhysicsTypesetter-FormulaVariants.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk output/PhysicsTypesetter-Nonlinear.apk
+            echo "TARGET_NAME=PhysicsTypesetter-Nonlinear.apk" >> $GITHUB_ENV
+            echo "ARTIFACT_NAME=PhysicsTypesetter-Nonlinear-Android-APK" >> $GITHUB_ENV
+            ls -lh output/PhysicsTypesetter-Nonlinear.apk
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PhysicsTypesetter-Nonlinear-Android-APK
-          path: output/PhysicsTypesetter-Nonlinear.apk
+          name: ${{ env.ARTIFACT_NAME }}
+          path: output/${{ env.TARGET_NAME }}
           retention-days: 30

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">非线性</string>
-    <string name="title_activity_main">非线性</string>
-    <string name="package_name">com.whangvjfx.physicstypesetter.nonlinear</string>
-    <string name="custom_url_scheme">com.whangvjfx.physicstypesetter.nonlinear</string>
+    <string name="app_name">非线性·公式变体</string>
+    <string name="title_activity_main">非线性·公式变体</string>
+    <string name="package_name">com.whangvjfx.physicstypesetter.formulavariants</string>
+    <string name="custom_url_scheme">com.whangvjfx.physicstypesetter.formulavariants</string>
 </resources>

@@ -4,7 +4,7 @@ android {
     namespace = "com.whangvjfx.physicstypesetter"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.whangvjfx.physicstypesetter.nonlinear"
+        applicationId "com.whangvjfx.physicstypesetter.formulavariants"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

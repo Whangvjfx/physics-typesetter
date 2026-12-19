@@ -90,6 +90,37 @@ def check(page):
       return blue > 720 && red > 15;
     }""")
 
+    # Rendering style may change pixels but must preserve line and page ownership.
+    sample = r"\\".join(lines[:14])
+    assert page.locator('input[name=writing]:checked').input_value() == '0.75'
+    starts = []
+    for mode in ('0', '0.4', '0.75', '1', '0'):
+        page.locator(f'input[name=writing][value="{mode}"]').check()
+        groups = generate(page, sample)
+        assert list(map(len, groups)) == [13, 1]
+        assert [row[1:4] for group in groups for row in group] == [f'{i:03d}' for i in range(1, 15)]
+        # Read actual ink positions rather than requiring JPEG encodings to be identical.
+        starts.append(page.eval_on_selector(".output-card img", """img => {
+          const c = document.createElement('canvas');
+          c.width = 800; c.height = 1131;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          return Array.from({length: 13}, (_, row) => {
+            const px = ctx.getImageData(60, 271 + 60 * row, 100, 36).data;
+            for (let x = 0; x < 100; x++) {
+              for (let y = 0; y < 36; y++) {
+                if (px[4 * (y * 100 + x)] < 110) return x;
+              }
+            }
+            throw new Error("No ink on row " + row);
+          });
+        }"""))
+    for previous, current in zip(starts, starts[1:4]):
+        assert sum(current) > sum(previous) + 12, starts
+    assert max(abs(a - b) for a, b in zip(starts[0], starts[-1])) <= 2, starts
+    page.reload()
+    assert page.locator('input[name=writing]:checked').input_value() == '0'
+
 
 if __name__ == "__main__":
     dist = Path(__file__).resolve().parent / "dist"

@@ -25,6 +25,15 @@ const nonlinearSlider = document.getElementById('nonlinear-slider');
 const nonlinearValText = document.getElementById('nonlinear-val-text');
 const nonlinearTierBadge = document.getElementById('nonlinear-tier-badge');
 const presetBtns = document.querySelectorAll('.preset-btn');
+const writingOptions = document.querySelectorAll('input[name="writing"]');
+const savedWriting = localStorage.getItem('physics_page_writing');
+for (const option of writingOptions) {
+  if (option.value === savedWriting) option.checked = true;
+  option.addEventListener('change', () => {
+    localStorage.setItem('physics_page_writing', option.value);
+    triggerHaptic('light');
+  });
+}
 const btnInsertBackslash = document.getElementById('btn-insert-backslash');
 const btnPasteText = document.getElementById('btn-paste-text');
 const btnClearAll = document.getElementById('btn-clear-all');
@@ -248,6 +257,7 @@ async function handleGenerate() {
       pastedImageSrc,
       imageWidth,
       nonlinearIntensity: nonlinearVal / 100,
+      pageWriting: Number(document.querySelector('input[name="writing"]:checked').value),
       captureZone,
       onProgress: ({ message }) => {
         genBtn.innerHTML = `<span>⏳ ${message}</span>`;

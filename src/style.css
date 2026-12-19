@@ -578,6 +578,54 @@ body {
   border-color: #6ee7b7;
 }
 
+.writing-options {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(128, 142, 152, 0.12);
+}
+
+.writing-options label {
+  position: relative;
+  cursor: pointer;
+}
+
+.writing-options input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+.writing-options span {
+  display: block;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 36px;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.writing-options input:checked + span {
+  background: var(--amber-gold);
+  color: #07090e;
+  font-weight: 700;
+}
+
+[data-theme="light"] .writing-options input:checked + span {
+  background: #047857;
+  color: white;
+}
+
+.writing-options input:focus-visible + span {
+  outline: 2px solid var(--text-primary);
+}
+
 .nonlinear-presets {
   display: flex;
   gap: 6px;

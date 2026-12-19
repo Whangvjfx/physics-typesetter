@@ -1090,6 +1090,7 @@ export async function generateTypesetImages({
   pastedImageSrc = null,
   imageWidth = 250,
   nonlinearIntensity = 0.60,
+  pageWriting = 0.75,
   captureZone,
   onProgress = () => {},
   onLayout = null
@@ -1202,7 +1203,7 @@ export async function generateTypesetImages({
   captureZone.innerHTML = '';
   try {
     return await layoutAndRender({
-      safeText, pastedImageSrc, imageWidth, nonlinearIntensity, captureZone, onProgress, onLayout
+      safeText, pastedImageSrc, imageWidth, nonlinearIntensity, pageWriting, captureZone, onProgress, onLayout
     });
   } finally {
     captureZone.replaceChildren();
@@ -1210,7 +1211,7 @@ export async function generateTypesetImages({
 }
 
 async function layoutAndRender({
-  safeText, pastedImageSrc, imageWidth, nonlinearIntensity, captureZone, onProgress, onLayout
+  safeText, pastedImageSrc, imageWidth, nonlinearIntensity, pageWriting, captureZone, onProgress, onLayout
 }) {
   compensateTextZoom();
 
@@ -1381,7 +1382,7 @@ async function layoutAndRender({
   if (onLayout) onLayout(masterBox);
   onProgress({ stage: 'slicing', message: '正在按行分页...' });
 
-  const results = await renderPages(masterBox, captureZone, onProgress);
+  const results = await renderPages(masterBox, captureZone, onProgress, pageWriting);
   onProgress({ stage: 'completed', message: '拟真手写排版全部完成！' });
   return results;
 }
@@ -1534,6 +1535,114 @@ function buildPage(rows, first, image) {
   return page;
 }
 
+// 在截图副本上调整笔势。此时每行已分配到唯一一页，避免字号与疏密变化触发重新换行。
+// 同一页使用连续的笔势，公式整体移动，不拆开上下标、根号与分数线。
+function applyPageWriting(page, pageIndex, strength) {
+  const lines = page.querySelectorAll('.print-row');
+  const changes = [];
+  let paragraph = true;
+  let equationIndent = null;
+
+  for (const [index, line] of lines.entries()) {
+    const rect = line.getBoundingClientRect();
+    const display = line.querySelector('.katex-display');
+    const seed = line.textContent.charCodeAt(0) || 0;
+    const noise = (channel, step = 0) => 2 * hash32(pageIndex + 1, index + 1, seed + step, channel) - 1;
+    // 三至六个字共用一次运笔趋势，在锚点之间平滑过渡。
+    const curve = (channel, t) => {
+      const start = Math.floor(t);
+      const f = t - start;
+      const a = noise(channel, start);
+      return a + (noise(channel, start + 1) - a) * f * f * (3 - 2 * f);
+    };
+    if (display) {
+      const math = display.querySelector('.katex');
+      const box = mathBox(math);
+      if (box) {
+        // 连续推导沿用上一式的缩进，仅微调起笔，长式优先保证完整。
+        if (equationIndent === null) equationIndent = 33 + 38 * noise(11);
+        const dx = Math.min(Math.max(0, rect.right - box.right - 4),
+          Math.max(-10, equationIndent + 11 * noise(12)) * strength);
+        const room = Math.max(0, Math.min(box.top - rect.top, rect.bottom - box.bottom) - 2);
+        const dy = Math.min(5, room * 0.58) * strength * noise(13);
+        const halfWidth = Math.max(1, (box.right - box.left) / 2);
+        const angle = Math.min(0.026, (room - Math.abs(dy)) / halfWidth) * strength * noise(14);
+        changes.push(() => {
+          display.style.transformOrigin = (box.left - rect.left + halfWidth) + 'px center';
+          display.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(' + angle + 'rad)';
+        });
+      }
+      paragraph = false;
+      continue;
+    }
+    equationIndent = null;
+    // 保留上一阶段给不可断行的超宽公式设置的安全缩放。
+    if (line.style.transform) {
+      paragraph = false;
+      continue;
+    }
+    const items = Array.from(line.querySelectorAll('.f1, .kx-wrap, .katex-error'));
+    if (!items.length) continue;
+    const last = items[items.length - 1].getBoundingClientRect();
+    const width = Math.max(1, last.right - rect.left);
+    const indent = (paragraph ? 29 + 18 * noise(1) : 14 + 12 * noise(1)) * strength;
+    const pace = noise(2);
+    // 笔速快时字形略收，行尾多留一点空间。行首与行尾均保留防裁切余量。
+    const slack = (5 + 22 * Math.max(0, pace)) * strength;
+    const scaleX = Math.min(1 - (0.012 + 0.088 * pace) * strength,
+      Math.max(0.1, (rect.width - indent - slack) / width));
+    const scaleY = 1 + (0.075 * noise(3) - 0.032 * pace) * strength;
+    const lift = 4.6 * noise(4);
+    const slope = 11 * noise(5);
+    const bend = 5.8 * noise(6);
+    const stride = 125 + 38 * noise(7);
+    changes.push(() => {
+      line.style.transformOrigin = 'left center';
+      line.style.transform = 'translateX(' + indent + 'px) scale(' + scaleX + ',' + scaleY + ')';
+    });
+
+    let pause = 0;
+    let previousDx = 0;
+    for (const item of items) {
+      const r = item.getBoundingClientRect();
+      const x = (r.left + r.right) / 2 - rect.left;
+      const t = Math.max(0, Math.min(1, x / width));
+      const flow = x / stride;
+      const local = curve(8, flow);
+      const y = lift + slope * (t - 0.5) + bend * 4 * t * (1 - t) + 4.3 * local;
+      // 首尾不额外拓宽，在逗号和句号后留出短暂停笔的空隙。
+      const offset = Math.sin(Math.PI * t) * (5 * curve(9, flow) + pause) * strength;
+      const dx = Math.max(previousDx - 1.8 * strength, Math.min(width - (r.right - rect.left) + slack, offset));
+      previousDx = dx;
+      let dy = Math.max(-8, Math.min(8, y)) * strength;
+      if (item.classList.contains('kx-wrap')) {
+        const box = mathBox(item);
+        if (box) {
+          const inset = 2 + Math.max(0, scaleY - 1) * GRID / 2;
+          dy = Math.sign(dy) * Math.min(Math.abs(dy),
+            Math.max(0, (dy > 0 ? rect.bottom - box.bottom : box.top - rect.top) - inset));
+        }
+      }
+      const pressure = (curve(10, flow) + 1) / 2;
+      changes.push(() => {
+        item.style.position = 'relative';
+        item.style.left = dx.toFixed(2) + 'px';
+        item.style.top = dy.toFixed(2) + 'px';
+        if (item.classList.contains('organic-char')) {
+          item.style.opacity = (1 - 0.12 * pressure * strength).toFixed(3);
+          const size = 1 + 0.058 * curve(15, flow) * strength;
+          item.style.transform += ' scale(' + size.toFixed(3) + ')';
+        }
+      });
+      pause = /^[，。；：！？]$/.test(item.textContent) ? 5 : pause * 0.58;
+    }
+    paragraph = /[。！？]$/.test(line.textContent.trim());
+  }
+  // 合并写入，避免逐字交替测量与回流。
+  for (const apply of changes) apply();
+}
+
+
 // WebKit 有时在克隆文档首次布局之前就返回 fonts.ready。先触发布局，
 // 再等该文档实际用到的字体加载完毕，避免导出时字宽变化导致行尾裁切。
 async function preparePrintClone(doc, page) {
@@ -1579,7 +1688,7 @@ async function preparePrintClone(doc, page) {
   for (const adjust of adjustments) adjust();
 }
 
-async function renderPages(master, captureZone, onProgress) {
+async function renderPages(master, captureZone, onProgress, pageWriting) {
   const image = master.querySelector('.uploaded-float');
   const rows = measureRows(master);
   if (!rows.length && !image) throw new Error('没有可排版的内容。');
@@ -1597,7 +1706,10 @@ async function renderPages(master, captureZone, onProgress) {
     const canvas = await html2canvas(page, {
       scale: 2, backgroundColor: '#fdfdfe', useCORS: true, logging: false,
       ignoreElements: el => el.parentElement === document.body && !el.contains(captureZone),
-      onclone: preparePrintClone
+      onclone: async (doc, clone) => {
+        await preparePrintClone(doc, clone);
+        if (pageWriting > 0) applyPageWriting(clone, i, Math.min(1, pageWriting));
+      }
     });
     try {
       const dataUrl = canvas.toDataURL('image/jpeg', 0.98);

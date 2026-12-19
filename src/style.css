@@ -1095,10 +1095,10 @@ input[type="range"]::-webkit-slider-thumb {
   object-fit: contain;
 }
 
-#master-box img.uploaded-float {
+#master-box img.uploaded-float,
+.sliced-content img.uploaded-float {
   float: right;
-  height: auto !important;
-  max-height: none !important;
+  max-height: none;
   margin: 0 0 10px 20px;
   background: white;
   border-radius: 4px;
@@ -1382,6 +1382,7 @@ span.f1.math-sym {
   min-width: 800px !important;
   max-width: 800px !important;
   height: 1131px;
+  overflow: hidden;
   background-color: #fdfdfe !important;
   color: #111111 !important;
   padding: 40px !important;
@@ -1476,12 +1477,9 @@ span.f1.math-sym {
   height: 1020px;
 }
 
-/* 确保切割容器与主排版盒拥有严格相同的 678px 像素物理宽度，杜绝任何分词回流差异 */
-.content-wrapper {
-  width: 678px !important;
-  min-width: 678px !important;
-  max-width: 678px !important;
-  box-sizing: border-box !important;
+.print-row {
+  white-space: nowrap;
+  display: flow-root;
 }
 
 .sliced-content {

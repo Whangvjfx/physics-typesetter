@@ -92,8 +92,12 @@ function neutralizeInlineMath(root) {
   recs.forEach(r => {
     const wr = r.wrap.getBoundingClientRect();
     const nb = mathBox(r.el) || r.el.getBoundingClientRect();
-    r.el.style.left = (r.lx - (nb.left - wr.left)) + 'px';
-    r.el.style.top = (r.top0 - (nb.top - wr.top)) + 'px';
+    r.left = r.lx - (nb.left - wr.left);
+    r.top = r.top0 - (nb.top - wr.top);
+  });
+  recs.forEach(r => {
+    r.el.style.left = r.left + 'px';
+    r.el.style.top = r.top + 'px';
   });
 }
 
@@ -176,7 +180,7 @@ function beautifyFractionLines(root, nonlinearIntensity = 0.60) {
     return (rngState >>> 0) / 4294967296;
   };
 
-  fracLines.forEach((fl, idx) => {
+  fracLines.forEach(fl => {
     const oldSvg = fl.querySelector('svg');
     if (oldSvg) oldSvg.remove();
 
@@ -193,9 +197,11 @@ function beautifyFractionLines(root, nonlinearIntensity = 0.60) {
     fl.style.setProperty('overflow', 'visible', 'important');
     fl.style.setProperty('vertical-align', 'baseline', 'important');
     fl.style.setProperty('opacity', '0.96', 'important');
-
-    const flRect = fl.getBoundingClientRect();
-    const rawW = flRect.width || fl.offsetWidth || 18;
+  });
+  // 批量读取，避免每插入一条 SVG 分数线后都重新布局整篇内容。
+  const widths = Array.from(fracLines, fl => fl.getBoundingClientRect().width || fl.offsetWidth || 18);
+  fracLines.forEach((fl, idx) => {
+    const rawW = widths[idx];
     const w = Math.max(16, Math.round(rawW + 3));
     const svgH = 14;
     const cy = 7.0;
@@ -1187,7 +1193,6 @@ export async function generateTypesetImages({
   let safeText = mathParts.join('');
 
   onProgress({ stage: 'preprocessing', message: '正在进行文本预处理与拟真分词...' });
-  await new Promise(r => setTimeout(r, 60));
 
   if (!captureZone) {
     captureZone = document.createElement('div');
@@ -1195,6 +1200,18 @@ export async function generateTypesetImages({
     document.body.appendChild(captureZone);
   }
   captureZone.innerHTML = '';
+  try {
+    return await layoutAndRender({
+      safeText, pastedImageSrc, imageWidth, nonlinearIntensity, captureZone, onProgress, onLayout
+    });
+  } finally {
+    captureZone.replaceChildren();
+  }
+}
+
+async function layoutAndRender({
+  safeText, pastedImageSrc, imageWidth, nonlinearIntensity, captureZone, onProgress, onLayout
+}) {
   compensateTextZoom();
 
   const masterBox = document.createElement('div');
@@ -1262,12 +1279,13 @@ export async function generateTypesetImages({
   }
   htmlText = randomizedText;
 
-  let imgHTML = '';
+  masterBox.innerHTML = htmlText;
   if (pastedImageSrc) {
-    imgHTML = `<img src="${pastedImageSrc}" class="uploaded-float" style="width: ${imageWidth}px; height: auto; float: right; margin: 0 0 10px 20px; background: white; border-radius: 4px;">`;
+    const image = document.createElement('img');
+    image.className = 'uploaded-float';
+    image.src = pastedImageSrc;
+    masterBox.prepend(image);
   }
-
-  masterBox.innerHTML = imgHTML + htmlText;
   captureZone.appendChild(masterBox);
 
   // ========== 启动 KaTeX 公式渲染 ==========
@@ -1329,8 +1347,10 @@ export async function generateTypesetImages({
   ensureInkBleedFilter(captureZone, nonlinearIntensity);
 
   // 强制显式预加载与解码全部 6 套变体中文字体族、5 套用户手写公式变体字库，杜绝 html2canvas 异步绘制回退
-  await preloadHandwritingFonts();
-  await document.fonts.ready;
+  await Promise.all([
+    preloadHandwritingFonts(),
+    fitImage(masterBox.querySelector('.uploaded-float'), imageWidth)
+  ]);
   let fontWaitCount = 0;
   while (
     (!document.fonts.check('21px MyHandwriting-Var1') ||
@@ -1343,7 +1363,6 @@ export async function generateTypesetImages({
     fontWaitCount++;
   }
   await document.fonts.ready;
-  await new Promise(resolve => setTimeout(resolve, 200));
 
   // ========== 【手写分数线 5 套变体渲染】：在手写公式字体解码完毕后精确测量宽度并生成 5 套手写横画 SVG ==========
   beautifyFractionLines(masterBox, nonlinearIntensity);
@@ -1357,218 +1376,238 @@ export async function generateTypesetImages({
   // ========== 【跨平台行高锁定核心】：行内公式零高度化，杜绝行框被撑高 ==========
   neutralizeInlineMath(masterBox);
 
-  // ========== 【完美对齐与防截断核心】：公式高度智能自适应与单行安全适配 ==========
-  masterBox.querySelectorAll('.katex-display').forEach(el => {
-    // 测算公式实际内容的真实几何高度
-    const kHtml = el.querySelector('.katex-html') || el;
-    const rawH = kHtml.getBoundingClientRect().height || el.offsetHeight;
+  fitDisplayMath(masterBox);
+  applyMacroLineDynamics(masterBox, nonlinearIntensity);
+  if (onLayout) onLayout(masterBox);
+  onProgress({ stage: 'slicing', message: '正在按行分页...' });
 
-    // 单行公式阈值：凡是在 78px 以内的公式（如含根号分数的复杂单行物理公式），
-    // 均自适应锁定为单行 60px 高度，绝不无故撑大为 120px 造成空行与跨页截断！
-    let targetH;
-    if (rawH <= 78) {
-      targetH = 60;
-      // 若稍微超出 52px 安全视觉区，等比例微调缩放至 52px 内，确保上下均有至少 4px 安全边距，绝不触碰或溢出 60px 行框
-      if (rawH > 52) {
-        const s = (52 / rawH).toFixed(3);
-        kHtml.style.transform = `scale(${s})`;
-        kHtml.style.transformOrigin = 'center center';
-      }
-    } else {
-      // 真正的大型多行公式（方程组、矩阵等）才分配多行高度
-      targetH = Math.ceil(rawH / 60) * 60;
-    }
+  const results = await renderPages(masterBox, captureZone, onProgress);
+  onProgress({ stage: 'completed', message: '拟真手写排版全部完成！' });
+  return results;
+}
 
-    el.style.height = targetH + 'px';
+const GRID = 60;
+const FIRST_ROWS = 13;
+const NEXT_ROWS = 17;
+const IMAGE_GAP = 10;
+
+// 先确定浮图占用的真实宽高，避免图片解码后再次改变每行的断点。
+async function fitImage(img, requestedWidth) {
+  if (!img) return;
+  try {
+    await img.decode();
+  } catch {
+    throw new Error('配图无法读取，请更换图片后重试。');
+  }
+  const maxHeight = FIRST_ROWS * GRID - IMAGE_GAP;
+  const scale = Math.min(requestedWidth / img.naturalWidth, maxHeight / img.naturalHeight);
+  img.style.width = (img.naturalWidth * scale) + 'px';
+  img.style.height = (img.naturalHeight * scale) + 'px';
+}
+
+// 先集中读尺寸，再写样式。每个独立公式占整数行，超过整页的方程组才按整页缩小。
+function fitDisplayMath(root) {
+  const blocks = Array.from(root.querySelectorAll('.katex-display'), el => {
+    const math = el.querySelector('.katex');
+    const html = el.querySelector('.katex-html');
+    const height = html.getBoundingClientRect().height || el.offsetHeight || GRID;
+    const width = Math.max(1, html.scrollWidth, math.scrollWidth);
+    const available = el.clientWidth - parseFloat(getComputedStyle(el).paddingLeft);
+    const rows = height <= 78 ? 1 : Math.min(NEXT_ROWS, Math.ceil(height / GRID));
+    const scale = Math.min(1, (rows * GRID - 8) / height, available / width);
+    return { el, math, rows, scale };
+  });
+  for (const { el, math, rows, scale } of blocks) {
+    el.style.height = rows * GRID + 'px';
     el.style.display = 'flex';
     el.style.alignItems = 'center';
     el.style.justifyContent = 'flex-start';
-    el.style.margin = '0px !important';
-    el.style.padding = '0px !important';
-  });
-
-  // ========== 【V4 行级宏观书写流与行尾挤压】：低频基线波与边界心理紧缩 ==========
-  applyMacroLineDynamics(masterBox, nonlinearIntensity);
-
-  const masterRect = masterBox.getBoundingClientRect();
-
-  // 获取所有可能干扰切割的图片和大型公式的位置（递归测算子元素几何投影）
-  const imagesPos = [];
-  masterBox.querySelectorAll('img, .katex-display').forEach(el => {
-    const rect = el.getBoundingClientRect();
-    let top = rect.top - masterRect.top;
-    let bottom = rect.bottom - masterRect.top;
-    el.querySelectorAll('*').forEach(child => {
-      const cr = child.getBoundingClientRect();
-      if (cr.height > 0) {
-        const cTop = cr.top - masterRect.top;
-        const cBottom = cr.bottom - masterRect.top;
-        if (cTop < top) top = cTop;
-        if (cBottom > bottom) bottom = cBottom;
-      }
-    });
-    imagesPos.push({ top, bottom, el });
-  });
-
-  // 严密测算真实内容高度，包含所有子元素底部位置
-  let maxChildBottom = 0;
-  masterBox.querySelectorAll('*').forEach(el => {
-    const r = el.getBoundingClientRect();
-    const b = r.bottom - masterRect.top;
-    if (b > maxChildBottom) maxChildBottom = b;
-  });
-
-  const measuredHeight = Math.max(masterBox.offsetHeight, masterBox.scrollHeight, maxChildBottom);
-  if (measuredHeight === 0) throw new Error('文本处理异常，未检测到有效内容高度。');
-
-  // 向上取整到整行 60px 网格高度，确保绝不截断最后一行
-  const totalHeight = Math.ceil(measuredHeight / 60) * 60;
-
-  if (onLayout) onLayout(masterBox);
-
-  onProgress({ stage: 'slicing', message: '正在执行智能防截断分页...' });
-
-  const pageHeights = [780, 1020, 1020, 1020, 1020, 1020, 1020, 1020, 1020, 1020];
-
-  const pageStarts = [0];
-  let currentPage = 0;
-  let loopGuard = 0;
-
-  while (true) {
-    loopGuard++;
-    if (loopGuard > 100) throw new Error('触发分页循环保护，文案过长。');
-
-    const start = pageStarts[currentPage];
-    if (start >= totalHeight) break;
-
-    const boxHeight = pageHeights[currentPage] || 1020;
-    const usableHeight = boxHeight;
-    const theoreticalEnd = start + usableHeight;
-
-    // 【放宽限制·杜绝截断与空行核心算法】：
-    // 用户明确要求：若最后一行出现公式，绝不提前换页留空行（学生极其反感空行凑页数），
-    // 而是放宽本页限制，让公式完整在本页显示，下页从公式之后完整开启，零残余！
-    let actualEnd = theoreticalEnd;
-    for (let img of imagesPos) {
-      if (img.top < theoreticalEnd && img.bottom > theoreticalEnd) {
-        const expandedEnd = Math.ceil(img.bottom / 60) * 60;
-        if (expandedEnd > actualEnd) {
-          actualEnd = expandedEnd;
-        }
-      }
+    if (scale < 1) {
+      math.style.transformOrigin = 'left center';
+      math.style.transform = 'scale(' + scale + ')';
     }
-
-    if (actualEnd > totalHeight) actualEnd = totalHeight;
-
-    pageStarts.push(actualEnd);
-    currentPage++;
-    if (actualEnd >= totalHeight) break;
   }
+}
 
-  const pages = [];
-  for (let i = 0; i < pageStarts.length - 1; i++) {
-    const start = pageStarts[i];
-    const end = pageStarts[i + 1];
-    const contentDisplayHeight = end - start;
-    const isLastPage = (i === pageStarts.length - 2);
-    const boxHeight = pageHeights[i] || 1020;
-    const targetRuledHeight = Math.max(boxHeight, contentDisplayHeight);
-
-    let pageDiv = document.createElement('div');
-    pageDiv.className = 'page-container';
-    // 放宽限制：允许页面自适应高度完整包裹放宽的公式，基准 minHeight 1131px (A4)
-    pageDiv.style.minHeight = '1131px';
-    pageDiv.style.height = 'auto';
-    pageDiv.style.boxSizing = 'border-box';
-    pageDiv.style.padding = '40px';
-
-    let contentWrapper = document.createElement('div');
-    contentWrapper.className = 'content-wrapper';
-    contentWrapper.style.width = '678px';
-    contentWrapper.style.minWidth = '678px';
-    contentWrapper.style.maxWidth = '678px';
-    contentWrapper.style.boxSizing = 'border-box';
-    if (isLastPage) {
-      contentWrapper.style.height = targetRuledHeight + 'px';
-    } else {
-      contentWrapper.style.height = contentDisplayHeight + 'px';
-      contentWrapper.style.overflow = 'hidden';
+// 从连续排版中读取实际换行位置。公式视为一个整体，不读取其内部的隐藏 MathML、
+// SVG 或上下标作为分页依据。读取完成后才移动节点，避免测量途中触发回流。
+function measureRows(root) {
+  const rows = [];
+  let line = null;
+  let spaces = '';
+  function visit(node, red) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!node.textContent.trim()) {
+        spaces += node.textContent;
+        return;
+      }
+      // KaTeX 未能解析的原文也保留下来。
+      const span = document.createElement('span');
+      node.replaceWith(span);
+      span.append(node);
+      node = span;
+    } else if (node.nodeType !== Node.ELEMENT_NODE) {
+      return;
+    } else if (node.matches('br')) {
+      line = null;
+      spaces = '';
+      return;
+    } else if (node.matches('.uploaded-float')) {
+      return;
+    } else if (!node.matches('.f1, .kx-wrap, .katex-display, .katex-error')) {
+      for (const child of Array.from(node.childNodes)) visit(child, red || node.matches('.highlight'));
+      return;
     }
-
-    let contentClone = document.createElement('div');
-    contentClone.className = 'sliced-content';
-    contentClone.style.width = '678px';
-    contentClone.style.minWidth = '678px';
-    contentClone.style.maxWidth = '678px';
-    contentClone.style.boxSizing = 'border-box';
-    contentClone.style.marginTop = `-${start}px`;
-    contentClone.innerHTML = masterBox.innerHTML;
-
-    contentWrapper.appendChild(contentClone);
-
-    if (i === 0) {
-      pageDiv.innerHTML = `
-        <div class="custom-box ans-box">
-            <div class="custom-legend">答案</div>
-            <div class="ans-row"></div>
-            <div class="ans-row" style="padding-left: 2em;"><span style="font-size: 1.5em; line-height: 60px !important;">见解析</span></div>
-            <div class="ans-row"></div>
-        </div>
-        <div class="custom-box exp-box" style="margin-bottom: 0;">
-            <div class="custom-legend">解析</div>
-            <div class="ruled-content p1"></div>
-        </div>
-      `;
-      const ruled = pageDiv.querySelector('.p1');
-      ruled.style.height = targetRuledHeight + 'px';
-      ruled.style.minHeight = targetRuledHeight + 'px';
-      ruled.appendChild(contentWrapper);
-    } else {
-      pageDiv.innerHTML = `
-        <div class="custom-box exp-box" style="margin-bottom: 0;">
-            <div class="custom-legend">解析</div>
-            <div class="ruled-content p2"></div>
-        </div>
-      `;
-      const ruled = pageDiv.querySelector('.p2');
-      ruled.style.height = targetRuledHeight + 'px';
-      ruled.style.minHeight = targetRuledHeight + 'px';
-      ruled.appendChild(contentWrapper);
+    const rect = node.getBoundingClientRect();
+    const display = node.classList.contains('katex-display');
+    const y = (rect.top + rect.bottom) / 2;
+    // 同一行的倾斜汉字与零高度公式基线会略有不同，不能直接比较 top。
+    if (display || !line || Math.abs(line.y - y) > GRID / 2) {
+      line = { y, units: display ? Math.round(rect.height / GRID) : 1, items: [] };
+      rows.push(line);
     }
-
-    captureZone.appendChild(pageDiv);
-    pages.push(pageDiv);
+    line.items.push({ node, red, spaces });
+    spaces = '';
+    if (display) line = null;
   }
+  for (const child of Array.from(root.childNodes)) visit(child, false);
+  return rows;
+}
 
-  // ========== 使用 html2canvas 输出 A4 高清位图 ==========
+function paginate(rows, hasImage) {
+  const pages = [[]];
+  let left = FIRST_ROWS;
+  for (const row of rows) {
+    // 首页首个公式比整个解析区还高时，避免单独生成一张空白首页。
+    if (pages.length === 1 && !pages[0].length && !hasImage && row.units > FIRST_ROWS) {
+      const el = row.items[0].node;
+      const math = el.querySelector('.katex');
+      const factor = (FIRST_ROWS * GRID - 8) / (row.units * GRID);
+      math.style.transform += ' scale(' + factor + ')';
+      row.units = FIRST_ROWS;
+      el.style.height = FIRST_ROWS * GRID + 'px';
+    }
+    if (row.units > left) {
+      pages.push([]);
+      left = NEXT_ROWS;
+    }
+    pages[pages.length - 1].push(row);
+    left -= row.units;
+  }
+  return pages;
+}
+
+function buildPage(rows, first, image) {
+  const page = document.createElement('div');
+  page.className = 'page-container';
+  if (first) {
+    page.innerHTML = '<div class="custom-box ans-box"><div class="custom-legend">答案</div>' +
+      '<div class="ans-row"></div><div class="ans-row" style="padding-left:2em">' +
+      '<span style="font-size:1.5em">见解析</span></div><div class="ans-row"></div></div>';
+  }
+  const box = document.createElement('div');
+  box.className = 'custom-box exp-box';
+  box.style.marginBottom = '0';
+  box.innerHTML = '<div class="custom-legend">解析</div><div class="ruled-content ' +
+    (first ? 'p1' : 'p2') + '"><div class="sliced-content"></div></div>';
+  const content = box.querySelector('.sliced-content');
+  if (first && image) content.append(image);
+  for (const row of rows) {
+    const line = document.createElement('div');
+    line.className = 'print-row';
+    line.style.height = row.units * GRID + 'px';
+    let target = line;
+    for (const { node, red, spaces } of row.items) {
+      if (red && target === line) {
+        target = document.createElement('span');
+        target.className = 'highlight';
+        line.append(target);
+      } else if (!red) {
+        target = line;
+      }
+      if (spaces) target.append(spaces);
+      target.append(node);
+    }
+    content.append(line);
+  }
+  page.append(box);
+  return page;
+}
+
+// WebKit 有时在克隆文档首次布局之前就返回 fonts.ready。先触发布局，
+// 再等该文档实际用到的字体加载完毕，避免导出时字宽变化导致行尾裁切。
+async function preparePrintClone(doc, page) {
+  page.getBoundingClientRect();
+  await doc.fonts.ready;
+  const adjustments = [];
+  for (const row of page.querySelectorAll('.print-row')) {
+    const bounds = row.getBoundingClientRect();
+    const display = row.querySelector('.katex-display');
+    if (display) {
+      // 浮图旁的可用宽度可能比主排版盒窄。以最后实际落入的行宽为准。
+      const math = display.querySelector('.katex');
+      const box = mathBox(math);
+      if (box && box.right > bounds.right && box.right > box.left) {
+        const scale = (bounds.right - box.left) / (box.right - box.left);
+        adjustments.push(() => {
+          math.style.transformOrigin = 'left center';
+          math.style.transform += ' scale(' + scale + ')';
+        });
+      }
+      continue;
+    }
+    if (row.scrollWidth > row.clientWidth + 1) {
+      // 例如不可断开的行内长公式紧邻浮图。只压缩确实超宽的行。
+      const scale = row.clientWidth / row.scrollWidth;
+      adjustments.push(() => {
+        row.style.transformOrigin = 'left center';
+        row.style.transform = 'scaleX(' + scale + ')';
+      });
+    }
+    for (const formula of row.querySelectorAll('.kx-wrap > .katex')) {
+      const box = mathBox(formula);
+      if (!box || (box.top >= bounds.top && box.bottom <= bounds.bottom)) continue;
+      const height = box.bottom - box.top;
+      const scale = Math.min(1, (bounds.height - 4) / height);
+      const dy = (bounds.top + bounds.bottom - box.top - box.bottom) / 2;
+      adjustments.push(() => {
+        formula.style.transformOrigin = 'left center';
+        formula.style.transform = 'translateY(' + dy + 'px) scale(' + scale + ')';
+      });
+    }
+  }
+  for (const adjust of adjustments) adjust();
+}
+
+async function renderPages(master, captureZone, onProgress) {
+  const image = master.querySelector('.uploaded-float');
+  const rows = measureRows(master);
+  if (!rows.length && !image) throw new Error('没有可排版的内容。');
+  const pages = paginate(rows, Boolean(image));
+  master.remove();
   const results = [];
+  // html2canvas 每次都会克隆文档。其他页留在脱离文档的树中，不参与本页截图。
   for (let i = 0; i < pages.length; i++) {
+    const page = buildPage(pages[i], i === 0, image);
+    captureZone.append(page);
     onProgress({
-      stage: 'rendering',
-      message: `正在生成拟真手写 A4 视网膜图片 (第 ${i + 1} / ${pages.length} 页)...`,
-      current: i + 1,
-      total: pages.length
+      stage: 'rendering', current: i + 1, total: pages.length,
+      message: '正在生成拟真手写 A4 视网膜图片 (第 ' + (i + 1) + ' / ' + pages.length + ' 页)...'
     });
-
-    const canvas = await html2canvas(pages[i], {
-      scale: 2,
-      backgroundColor: '#fdfdfe',
-      useCORS: true,
-      logging: false
+    const canvas = await html2canvas(page, {
+      scale: 2, backgroundColor: '#fdfdfe', useCORS: true, logging: false,
+      ignoreElements: el => el.parentElement === document.body && !el.contains(captureZone),
+      onclone: preparePrintClone
     });
-
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.98);
-    results.push({
-      dataUrl,
-      pageIndex: i + 1,
-      width: canvas.width,
-      height: canvas.height
-    });
+    try {
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.98);
+      if (dataUrl === 'data:,') throw new Error('图片生成失败，请检查可用内存。');
+      results.push({ dataUrl, pageIndex: i + 1, width: canvas.width, height: canvas.height });
+    } finally {
+      canvas.width = canvas.height = 0;
+      page.remove();
+      pages[i] = null;
+    }
   }
-
-  // 释放离线 DOM 内存
-  captureZone.innerHTML = '';
-
-  onProgress({ stage: 'completed', message: '拟真手写排版全部完成！' });
   return results;
 }

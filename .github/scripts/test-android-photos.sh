@@ -4,7 +4,17 @@ export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDR
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 image="system-images;android-35;google_apis;x86_64"
 sdkmanager --install "emulator" "$image" >/dev/null
+export ANDROID_USER_HOME="$HOME/.android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd --force --name PhotoTest --package "$image" --device pixel_6
+if [[ ! -f "$ANDROID_AVD_HOME/PhotoTest.ini" ]]; then
+  config=$(find "$HOME" -name PhotoTest.ini -print -quit)
+  test -n "$config"
+  export ANDROID_AVD_HOME="$(dirname "$config")"
+fi
+emulator -list-avds
 emulator -avd PhotoTest -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect -camera-back none -camera-front none > "$RUNNER_TEMP/emulator.log" 2>&1 &
 emulator_pid=$!
 trap 'adb emu kill || true' EXIT

@@ -53,8 +53,8 @@ public class PhotoSaveTest {
             waitFor(app, "document.getElementById('save-label').innerText === '已保存 2 页'");
             Uri photos = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
             try (Cursor c = resolver.query(photos, new String[]{"_id", "_display_name"},
-                    "relative_path=? AND datetaken>=? AND is_pending=0 AND mime_type=?",
-                    new String[]{"Pictures/物理排版/", Long.toString(started), "image/jpeg"}, "_id ASC")) {
+                    "relative_path=? AND date_added>=? AND is_pending=0 AND mime_type=?",
+                    new String[]{"Pictures/物理排版/", Long.toString(started / 1000), "image/jpeg"}, "_id ASC")) {
                 assertNotNull(c);
                 assertEquals(2, c.getCount());
                 while (c.moveToNext()) {

@@ -1,5 +1,8 @@
 import { generateTypesetImages, preloadHandwritingFonts } from './typesetter.js';
 import {
+  isIOS,
+  saveImageToAlbum,
+  openPhotoSettings,
   triggerHaptic,
   showToast,
   readClipboardText
@@ -39,6 +42,13 @@ const btnPasteText = document.getElementById('btn-paste-text');
 const btnClearAll = document.getElementById('btn-clear-all');
 const genBtn = document.getElementById('gen-btn');
 const outputContainer = document.getElementById('output-container');
+const saveButton = document.getElementById('save-all');
+const saveLabel = document.getElementById('save-label');
+const saveFeedback = document.getElementById('save-feedback');
+const saveMessage = document.getElementById('save-message');
+const photoSettings = document.getElementById('photo-settings');
+let savedPages = 0;
+let saving = false;
 const emptyState = document.getElementById('empty-state');
 const outputCountBadge = document.getElementById('output-count-badge');
 const lightbox = document.getElementById('lightbox');
@@ -144,6 +154,7 @@ btnClearAll.addEventListener('click', () => {
   emptyState.style.display = 'flex';
   outputCountBadge.innerText = '[ 待生成 ]';
   currentGeneratedImages = [];
+  resetSaveState();
   saveDraft();
   showToast('已清空所有内容');
 });
@@ -238,6 +249,7 @@ presetBtns.forEach(btn => {
 // 4. 一键排版生成
 // ==========================================================================
 async function handleGenerate() {
+  if (saving || genBtn.disabled) return;
   const rawText = aiInput.value.trim();
   if (!rawText && !pastedImageSrc) {
     triggerHaptic('error');
@@ -247,6 +259,8 @@ async function handleGenerate() {
 
   triggerHaptic('medium');
   genBtn.disabled = true;
+  saveButton.disabled = true;
+  btnClearAll.disabled = true;
   genBtn.innerHTML = '<span>⏳ 正在拼命排版中，请稍候...</span>';
 
   try {
@@ -266,17 +280,16 @@ async function handleGenerate() {
 
     currentGeneratedImages = images;
     renderOutputCards(images);
+    resetSaveState();
 
     triggerHaptic('success');
     genBtn.innerHTML = '<span>✅ 生成成功！(重新调整可再次点击)</span>';
     genBtn.style.background = 'linear-gradient(135deg, #10b981 0%, #059669 100%)';
-    genBtn.disabled = false;
-
     showToast(`🎉 排版完成！共生成 ${images.length} 页 A4 高清图`);
 
     // 移动端自动平滑滚动到结果区域
     if (window.innerWidth < 960) {
-      outputContainer.scrollIntoView({ behavior: 'smooth' });
+      document.querySelector('.output-header').scrollIntoView({ behavior: 'smooth' });
     }
   } catch (e) {
     console.error('Typesetting error:', e);
@@ -284,7 +297,10 @@ async function handleGenerate() {
     alert('⛔ 排版发生错误：\n' + e.message);
     genBtn.innerHTML = '<span>⚡ 一键自动排版并生成图片</span>';
     genBtn.style.background = '';
+  } finally {
     genBtn.disabled = false;
+    btnClearAll.disabled = false;
+    saveButton.disabled = savedPages === currentGeneratedImages.length;
   }
 }
 
@@ -293,6 +309,55 @@ genBtn.addEventListener('click', handleGenerate);
 // ==========================================================================
 // 5. 结果展示与相册保存
 // ==========================================================================
+function resetSaveState() {
+  savedPages = 0;
+  saveButton.hidden = !isIOS || !currentGeneratedImages.length;
+  saveLabel.innerText = '保存全部到相册';
+  saveFeedback.hidden = photoSettings.hidden = true;
+  saveMessage.innerText = '';
+}
+
+// 逐页传递原 JPEG。只有系统确认写入后才移动游标，重试不重复保存已完成的页。
+saveButton.addEventListener('click', async () => {
+  const images = currentGeneratedImages;
+  const total = images.length;
+  if (saving || genBtn.disabled || savedPages >= total) return;
+  saving = true;
+  saveButton.disabled = genBtn.disabled = btnClearAll.disabled = true;
+  saveFeedback.hidden = photoSettings.hidden = true;
+  triggerHaptic('medium');
+  try {
+    while (savedPages < total) {
+      saveLabel.innerText = '保存中 ' + (savedPages + 1) + ' / ' + total;
+      await saveImageToAlbum(images[savedPages]);
+      savedPages++;
+    }
+    saveLabel.innerText = '已保存 ' + total + ' 页';
+    triggerHaptic('success');
+    showToast('已将全部 ' + total + ' 页保存到相册');
+  } catch (error) {
+    saveLabel.innerText = savedPages ? '继续保存剩余 ' + (total - savedPages) + ' 页' : '重新保存到相册';
+    const prefix = savedPages ? '已保存 ' + savedPages + ' 页。' : '';
+    saveMessage.innerText = prefix + '第 ' + (savedPages + 1) + ' 页未保存。' +
+      (error?.message || '请重试。');
+    photoSettings.hidden = error?.code !== 'PHOTO_DENIED';
+    saveFeedback.hidden = false;
+    triggerHaptic('error');
+  } finally {
+    saving = false;
+    genBtn.disabled = btnClearAll.disabled = false;
+    saveButton.disabled = savedPages === total;
+  }
+});
+
+photoSettings.addEventListener('click', async () => {
+  try {
+    await openPhotoSettings();
+  } catch {
+    showToast('请手动打开设置，在本应用的照片权限中允许添加照片。');
+  }
+});
+
 function renderOutputCards(images) {
   outputContainer.innerHTML = '';
   emptyState.style.display = 'none';

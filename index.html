@@ -113,8 +113,18 @@
       <section class="output-bay">
         <div class="output-header">
           <div class="output-header-title">
-            <span>📊 // RENDER OUTPUT</span>
+            <span>排版结果</span>
             <span id="output-count-badge" style="font-size: 11px; color: var(--amber-gold);">[ 待生成 ]</span>
+          </div>
+          <button type="button" class="batch-save-btn" id="save-all" hidden>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+            </svg>
+            <span id="save-label">保存全部到相册</span>
+          </button>
+          <div class="save-feedback" id="save-feedback" hidden>
+            <span id="save-message" role="status" aria-live="polite"></span>
+            <button type="button" id="photo-settings" hidden>打开设置</button>
           </div>
         </div>
 

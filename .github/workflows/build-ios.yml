@@ -6,6 +6,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      test_photo_save:
+        description: Run iPhone 14 Photos integration test after packaging
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -62,3 +67,16 @@ jobs:
           name: PhysicsTypesetter-FormulaVariants-iOS-IPA
           path: PhysicsTypesetter-FormulaVariants.ipa
           retention-days: 30
+
+      - name: Test save to Photos on a fresh iPhone 14 simulator
+        if: inputs.test_photo_save
+        timeout-minutes: 12
+        run: bash .github/scripts/test-ios-photos.sh
+
+      - name: Upload simulator screenshot
+        if: always() && inputs.test_photo_save
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPhone-14-Photos-Test
+          path: ${{ runner.temp }}/save-result.png
+          retention-days: 7

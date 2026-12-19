@@ -920,6 +920,9 @@ input[type="range"]::-webkit-slider-thumb {
 
 .output-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  scroll-margin-top: calc(12px + env(safe-area-inset-top));
   align-items: center;
   justify-content: space-between;
   background: var(--bg-deck);
@@ -944,28 +947,61 @@ input[type="range"]::-webkit-slider-thumb {
   gap: 8px;
 }
 
-.batch-save-btn {
-  display: flex;
+.batch-save-btn:not([hidden]) {
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  background: linear-gradient(135deg, var(--neon-emerald) 0%, #059669 100%);
-  color: #ffffff;
+  background: #047857;
+  color: #fff;
   border: none;
-  padding: 8px 16px;
-  border-radius: 8px;
-  font-weight: 700;
-  font-size: 13px;
+  padding: 0 14px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
-  transition: all 0.2s ease;
 }
 
-.batch-save-btn:hover {
-  box-shadow: 0 6px 16px rgba(16, 185, 129, 0.5);
+[data-theme="dark"] .batch-save-btn:not([hidden]) {
+  background: var(--neon-emerald);
+  color: #071614;
 }
 
-.batch-save-btn:active {
-  transform: scale(0.97);
+.batch-save-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.batch-save-btn:disabled {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.batch-save-btn:disabled svg {
+  display: none;
+}
+
+.save-feedback {
+  flex-basis: 100%;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+#photo-settings {
+  color: var(--text-primary);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  min-height: 44px;
+  font-weight: 600;
+}
+
+@media (max-width: 430px) {
+  .output-header { padding: 10px 12px; }
+  .output-header-title { gap: 5px; }
 }
 
 .output-container {

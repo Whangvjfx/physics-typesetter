@@ -6,9 +6,14 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      test_photo_save:
+        description: Build release for local signing and run Android 15 album test
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-apk:
@@ -30,7 +35,7 @@ jobs:
           cache: 'gradle'
 
       - name: Install Dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build Web Bundle
         run: npm run build
@@ -39,12 +44,14 @@ jobs:
         run: npx cap sync android
 
       - name: Build Android Debug APK
+        if: inputs.test_photo_save != true
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
       - name: Rename and Prepare APK
+        if: inputs.test_photo_save != true
         run: |
           mkdir -p output
           if [ "$GITHUB_REF_NAME" = "feature/ios-formula-variants" ] || [ "$GITHUB_REF_NAME" = "feature/formula-variants" ]; then
@@ -60,8 +67,38 @@ jobs:
           fi
 
       - name: Upload APK Artifact
+        if: inputs.test_photo_save != true
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.ARTIFACT_NAME }}
           path: output/${{ env.TARGET_NAME }}
           retention-days: 30
+
+      - name: Assemble release APK for local signing
+        if: inputs.test_photo_save
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Upload unsigned release
+        if: inputs.test_photo_save
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-unsigned-release
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Test WebView and MediaStore on Android 15
+        if: inputs.test_photo_save
+        timeout-minutes: 12
+        run: bash .github/scripts/test-android-photos.sh
+
+      - name: Upload instrumentation results
+        if: always() && inputs.test_photo_save
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-photo-test
+          path: android/app/build/outputs/androidTest-results/connected/
+          retention-days: 7

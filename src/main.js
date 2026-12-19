@@ -1,6 +1,6 @@
 import { generateTypesetImages, preloadHandwritingFonts } from './typesetter.js';
 import {
-  isIOS,
+  hasNativeAlbum,
   saveImageToAlbum,
   openPhotoSettings,
   triggerHaptic,
@@ -311,7 +311,7 @@ genBtn.addEventListener('click', handleGenerate);
 // ==========================================================================
 function resetSaveState() {
   savedPages = 0;
-  saveButton.hidden = !isIOS || !currentGeneratedImages.length;
+  saveButton.hidden = !hasNativeAlbum || !currentGeneratedImages.length;
   saveLabel.innerText = '保存全部到相册';
   saveFeedback.hidden = photoSettings.hidden = true;
   saveMessage.innerText = '';

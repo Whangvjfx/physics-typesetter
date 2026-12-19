@@ -8,10 +8,9 @@ from playwright.sync_api import sync_playwright, expect
 from test_ios_pagination import QuietHandler
 
 
-def check(page):
-
+def check(page, platform="ios"):
     page.add_init_script("""
-      window.CapacitorCustomPlatform = {name: 'ios'};
+      window.CapacitorCustomPlatform = {name: 'PLATFORM'};
       window.sent = [];
       window.Capacitor = {
         PluginHeaders: [{name:'PhotoSaver', methods:[
@@ -29,7 +28,7 @@ def check(page):
           });
         }
       };
-    """)
+    """.replace("PLATFORM", platform))
     page.reload()
     btn = page.locator('#save-all')
     expect(btn).to_be_hidden()
@@ -83,6 +82,13 @@ if __name__ == '__main__':
             page = browser.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=3)
             page.goto(f'http://127.0.0.1:{server.server_port}/')
             check(page)
+            android = pw.chromium.launch(channel="chrome")
+            try:
+                phone = android.new_page(viewport={"width": 360, "height": 800}, device_scale_factor=2)
+                phone.goto(page.url)
+                check(phone, "android")
+            finally:
+                android.close()
         finally:
             browser.close()
             server.shutdown()

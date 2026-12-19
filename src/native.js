@@ -54,7 +54,7 @@ export function showToast(text) {
   }, 2500);
 }
 
-export const isIOS = Capacitor.getPlatform() === 'ios';
+export const hasNativeAlbum = ['ios', 'android'].includes(Capacitor.getPlatform());
 
 export async function saveImageToAlbum({ dataUrl, pageIndex }) {
   if (!Capacitor.isPluginAvailable('PhotoSaver')) {
